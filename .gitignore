@@ -28,3 +28,5 @@ __pycache__/
 .env
 llm.local.json
 .local-share/
+/private/
+/data/

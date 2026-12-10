@@ -1,0 +1,37 @@
+services:
+  backend:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile.server
+    environment:
+      LLM_CONFIG_FILE: /config/llm.local.json
+    volumes:
+      - ${CRAAS_RUNTIME_DIR:-../..}/data:/app/data
+      - ${CRAAS_RUNTIME_DIR:-../..}/private/llm.local.json:/config/llm.local.json:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health',timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+  web:
+    image: nginxinc/nginx-unprivileged:alpine
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${CRAAS_BIND_IP:-10.249.47.119}:${CRAAS_PORT:-8080}:8080"
+    volumes:
+      - ../../frontend/dist:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${CRAAS_RUNTIME_DIR:-../..}/private/reviewer.htpasswd:/etc/nginx/reviewer.htpasswd:ro
+    restart: unless-stopped
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"

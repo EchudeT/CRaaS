@@ -115,7 +115,7 @@ New-NetFirewallRule -DisplayName "CRaaS 8000" -Direction Inbound -LocalPort 8000
 本地开发服务不适合直接暴露到公网，两种做法：
 
 - **临时演示**：用内网穿透工具（cpolar、natapp、frp、ngrok 等）把 5173 端口映射出去，拿到一个公网链接；
-- **正式部署**：把项目放到云服务器，`docker compose up -d --build`，然后用服务器 IP 的 8080 端口访问（见第六节）。
+- **验收服务器部署**请按[服务器部署说明](deploy/server/README.md)构建前端并启动带认证的服务。
 
 ---
 
@@ -235,6 +235,8 @@ LLM_TIMEOUT=45
 ---
 
 ## 六、Docker 部署
+
+本地使用根目录的 `docker-compose.yml`。现网验收服务器使用独立的 [Compose 配置](deploy/server/compose.yaml)，操作步骤见[服务器部署说明](deploy/server/README.md)。
 
 ### 1. 本机验证
 
