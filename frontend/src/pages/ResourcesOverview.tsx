@@ -19,7 +19,7 @@ export default function ResourcesOverview() {
   return <div className="space-y-4">
     <SceneBar scene={scene} onChange={setScene} />
     <Card className="space-y-2 p-4">
-      <h2 className="text-sm font-semibold">场景关联资源</h2>
+      <div className="flex gap-4 text-sm"><b>场景关联资源</b><Link className="text-brand-700" to={sceneUrl('/resources/targets',scene)}>靶标资源</Link></div>
       <p className="text-xs leading-6 text-ink-500">展示当前场景关联的镜像、计算、存储与网络。当前有 {data?.demo_count ?? 0} 条演示记录，演示容量与指标不代表真实平台资源。实体目录另列为逻辑类型。</p>
       <p className="text-xs leading-6 text-ink-500">真实资源同步或录入后，可在资源列表关联所属场景，并移除演示资源的场景关联；模板及实体目录可继续复用。</p>
     </Card>

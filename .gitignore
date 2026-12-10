@@ -27,3 +27,4 @@ __pycache__/
 # 本地环境变量
 .env
 llm.local.json
+.local-share/

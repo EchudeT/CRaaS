@@ -35,6 +35,11 @@ const IMAGE_OPTIONS = [
   'cloud-internet',
 ]
 
+// getRandomValues also works on the campus HTTP acceptance URL.
+function editorId(prefix: string) {
+  return prefix + Array.from(crypto.getRandomValues(new Uint8Array(12)), n => n.toString(16).padStart(2, '0')).join('')
+}
+
 export default function TemplateEditor() {
   const { id = '' } = useParams()
   const nav = useNavigate()
@@ -134,7 +139,7 @@ export default function TemplateEditor() {
   const addDroppedNode = useCallback((itemId: string, drop: NodeDrop) => {
     const item = draggedItem.current
     if (!item || item.id !== itemId) return
-    const id = `n_${crypto.randomUUID().replaceAll('-', '')}`
+    const id = editorId('n_')
     setScenario((s) => s ? insertPaletteNode(s, item, drop, id) : s)
     setSelected(id)
     toast('已手工添加节点，可在右侧编辑属性；保存模板后生效')
@@ -154,6 +159,19 @@ export default function TemplateEditor() {
       toast('模板已保存')
     } catch {
       toast('保存失败', 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function rehearse() {
+    if (!scenario || !template) return
+    setSaving(true)
+    try {
+      const instance = await api.rehearse(template.id, scenario)
+      nav(`/instances/${instance.id}`)
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '验收实例创建失败', 'error')
     } finally {
       setSaving(false)
     }
@@ -202,16 +220,16 @@ export default function TemplateEditor() {
           <Button variant="secondary" size="sm" onClick={save} disabled={saving} icon={<Save className="h-3.5 w-3.5" />}>
             {saving ? '保存中…' : '保存模板'}
           </Button>
-          <Button
+          {scenario.kind === 'logical' ? (
+            <Button variant="primary" size="sm" onClick={rehearse} disabled={saving} icon={<Rocket className="h-3.5 w-3.5" />}>创建离线验收实例</Button>
+          ) : <Button
             variant="primary"
             size="sm"
             onClick={() => nav(`/orchestrate/${template.id}`)}
-            disabled={scenario.kind === 'logical'}
-            title={scenario.kind === 'logical' ? '逻辑拓扑需先完成资源映射' : undefined}
             icon={<Rocket className="h-3.5 w-3.5" />}
           >
             去部署
-          </Button>
+          </Button>}
         </div>
       </div>
 
@@ -230,6 +248,7 @@ export default function TemplateEditor() {
           <div className="flex-1 p-3">
             <TopologyCanvas
               scenario={scenario}
+              onEdit={setScenario}
               height="100%"
               className="h-full min-h-[500px]"
               editable
@@ -297,6 +316,8 @@ export default function TemplateEditor() {
                 {scenario.kind === 'logical' && <div className="space-y-2 rounded-lg border border-line p-2 text-[11px]">
                   {node.origin === 'manual' && <Badge className="border-amber-200 bg-amber-50 text-amber-700">手工添加</Badge>}
                   <div className="break-all text-brand-600">{node.entity_type_id || '待指定实体类型'}</div>
+                  <Field label="网络层级"><Input value={node.layer || ''} placeholder="如核心层" onChange={e => patchNode({ layer: e.target.value })} /></Field>
+                  {node.network_interfaces?.map((nic, index) => <div key={index}>网卡 {index + 1} · {nic.zone || '未指定区域'} · {nic.ip || '未指定地址'}</div>)}
                   <Field label="原文依据"><Input value={node.evidence || ''} placeholder="手工补充依据，勿伪造原文" onChange={(e) => patchNode({ evidence: e.target.value })} /></Field>
                   <div className="break-words leading-5 text-ink-500">属性：{JSON.stringify(node.attributes || {}, null, 1)}</div>
                 </div>}
@@ -323,7 +344,7 @@ export default function TemplateEditor() {
                   <Select
                     value={node.image}
                     onChange={(v) => patchNode({ image: v })}
-                    options={IMAGE_OPTIONS.map((i) => ({ value: i, label: i }))}
+                    options={[{ value: '', label: '待映射' }, ...Array.from(new Set([node.image, ...IMAGE_OPTIONS].filter(Boolean))).map((i) => ({ value: i, label: i }))]}
                   />
                 </Field>
                 <div className="grid grid-cols-3 gap-2">
@@ -411,7 +432,7 @@ export default function TemplateEditor() {
           <div className="flex items-center justify-between">
             <span className="text-sm font-medium">关系编辑 · 修改后保存模板</span>
             <Button size="sm" disabled={scenario.nodes.length < 2} onClick={() => setScenario({ ...scenario, links: [...scenario.links, {
-              id: `relation_${crypto.randomUUID()}`, source: scenario.nodes[0].id, target: scenario.nodes[1].id,
+              id: editorId('relation_'), source: scenario.nodes[0].id, target: scenario.nodes[1].id,
               relation_type: 'connects_to', interface: '', protocol: '', label: 'connects_to', directed: false,
               src_port: '', dst_port: '', cidr: '', bandwidth: '',
             }] })}>添加关系</Button>

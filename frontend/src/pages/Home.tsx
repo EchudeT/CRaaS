@@ -14,6 +14,7 @@ import {
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '@/lib/api'
+import { TopologyCanvas } from '@/components/TopologyCanvas'
 import type { Instance, Template } from '@/lib/types'
 import { Badge, Button, Card, StatCard } from '@/components/ui'
 import { statusLabel, statusTone } from '@/lib/utils'
@@ -62,67 +63,9 @@ const FLOW = [
   { icon: Activity, label: '监控与调度' },
 ]
 
-function InterconnectGraphic() {
-  const nodes = [
-    { x: 92, y: 74, label: '北京', sub: '边缘资源池' },
-    { x: 268, y: 46, label: '上海', sub: '区域中心' },
-    { x: 212, y: 158, label: '武汉', sub: '教学资源池' },
-    { x: 66, y: 186, label: '成都', sub: '备份中心' },
-    { x: 306, y: 176, label: '深圳', sub: '总部资源池' },
-  ]
-  return (
-    <div className="relative h-full min-h-[240px] w-full overflow-hidden rounded-2xl bg-gradient-to-br from-brand-700 via-brand-600 to-[#0B4E8F] p-4">
-      <div className="absolute inset-0 opacity-[0.16] grid-bg" />
-      <svg viewBox="0 0 380 240" className="relative h-full w-full">
-        <defs>
-          <radialGradient id="glow">
-            <stop offset="0%" stopColor="#7FD3FF" stopOpacity="0.55" />
-            <stop offset="100%" stopColor="#7FD3FF" stopOpacity="0" />
-          </radialGradient>
-        </defs>
-        <circle cx="200" cy="120" r="110" fill="url(#glow)" />
-        {nodes.map((a, i) =>
-          nodes.slice(i + 1).map((b, j) => (
-            <line
-              key={`${i}-${j}`}
-              x1={a.x}
-              y1={a.y}
-              x2={b.x}
-              y2={b.y}
-              stroke="#9ED7FF"
-              strokeOpacity="0.32"
-              strokeWidth="1"
-              strokeDasharray="4 4"
-            />
-          )),
-        )}
-        {nodes.map((n) => (
-          <g key={n.label}>
-            <circle cx={n.x} cy={n.y} r="13" fill="#7FD3FF" fillOpacity="0.14" />
-            <circle cx={n.x} cy={n.y} r="4.5" fill="#EAF6FF" />
-            <circle cx={n.x} cy={n.y} r="4.5" fill="none" stroke="#7FD3FF" strokeOpacity="0.8">
-              <animate attributeName="r" values="4.5;12;4.5" dur="3.2s" repeatCount="indefinite" />
-              <animate attributeName="stroke-opacity" values="0.8;0;0.8" dur="3.2s" repeatCount="indefinite" />
-            </circle>
-            <text x={n.x + 10} y={n.y - 1} fill="#EAF6FF" fontSize="9.5" fontWeight="600">
-              {n.label}
-            </text>
-            <text x={n.x + 10} y={n.y + 10} fill="#A8D8F5" fontSize="7.5">
-              {n.sub}
-            </text>
-          </g>
-        ))}
-      </svg>
-      <div className="absolute bottom-3 left-4 right-4 flex items-center justify-between text-[10.5px] text-brand-100/90">
-        <span>全国靶场互联 · 多形态承载</span>
-        <span className="rounded-md bg-white/10 px-2 py-0.5">公有云 / 私有云 / 边缘云</span>
-      </div>
-    </div>
-  )
-}
-
 export default function Home() {
   const [templates, setTemplates] = useState<Template[]>([])
+  const preview = templates.find(t => t.topology?.zones?.length && t.topology?.nodes?.length)
   const [instances, setInstances] = useState<Instance[]>([])
   const [stats, setStats] = useState({ running: 0, provisioning: 0, nodes: 0 })
 
@@ -159,7 +102,7 @@ export default function Home() {
               把网络安全靶场做成可调度的服务
             </h1>
             <p className="mt-3 max-w-[560px] text-[13px] leading-6 text-ink-500">
-              面向教育、政务、能源、金融、水利等行业的实训与攻防演练需求，用自然语言描述场景即可完成 IaC
+              面向运营商的实训与攻防演练需求，用自然语言描述场景即可完成 IaC
               代码生成、拓扑校验、资源编排与实例化，让场景供给从"周级"走向"分钟级"。
             </p>
             <div className="mt-5 flex flex-wrap items-center gap-2.5">
@@ -191,7 +134,14 @@ export default function Home() {
             </div>
           </div>
         </div>
-        <InterconnectGraphic />
+        <Card className="flex min-w-0 flex-col gap-3 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm font-semibold text-ink-900">场景分区预览</span>
+            {preview && <Link className="truncate text-xs text-brand-600 hover:underline" to={`/templates/${preview.id}`}>{preview.name}</Link>}
+          </div>
+          {preview ? <TopologyCanvas key={preview.id} scenario={preview.topology} height={245} />
+            : <div className="py-12 text-center text-xs text-ink-400">暂无可预览的场景</div>}
+        </Card>
       </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

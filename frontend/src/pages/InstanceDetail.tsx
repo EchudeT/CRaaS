@@ -17,6 +17,7 @@ import { nodeMeta } from '@/components/nodeMeta'
 import { Badge, Button, Card, CardHeader, KeyValue, Modal, Progress, StatCard, toast } from '@/components/ui'
 import { cn, copy, gb, shortTime, statusLabel, statusTone } from '@/lib/utils'
 import { DataBadge, SceneBar, sceneUrl } from '@/components/SceneContext'
+import type { Scenario } from '@/lib/types'
 
 export default function InstanceDetail() {
   const { id = '' } = useParams()
@@ -56,6 +57,12 @@ export default function InstanceDetail() {
 
   const running = inst.nodes.filter((n) => n.status === 'running').length
   const node = inst.nodes.find((n) => n.id === consoleNode)
+  const snapshot: Scenario | undefined = inst.profile?.topology_snapshot
+  // Rehearsals store one row per logical device group. Other instances already
+  // contain one row per node, including the expanded offline demo instances.
+  const quantities = new Map(snapshot?.nodes.map(n => [n.id, n.quantity ?? 1]))
+  const nodeCount = inst.nodes.reduce((count, n) => count + (quantities.get(n.id) ?? 1), 0)
+  const images = [...new Set(inst.nodes.map(n => n.image).filter(Boolean))]
 
   return (
     <div className="space-y-4">
@@ -122,17 +129,17 @@ export default function InstanceDetail() {
       </Card>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="节点总数" value={inst.nodes.length} suffix="台" icon={<Server className="h-4 w-4" />} />
+        <StatCard label="节点总数" value={nodeCount} suffix="台" icon={<Server className="h-4 w-4" />} />
         <StatCard label="已启动" value={running} suffix="台" tone="ok" icon={<Server className="h-4 w-4" />} />
         <StatCard label="资源池" value={inst.station.slice(0, 4)} suffix="" tone="muted" icon={<Network className="h-4 w-4" />} />
         <StatCard label="创建时间" value={shortTime(inst.created_at).slice(5)} suffix="" tone="muted" icon={<Clock className="h-4 w-4" />} />
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="space-y-4">
         <Card className="overflow-hidden">
           <CardHeader
             title="节点列表与访问方式"
-            desc={inst.status === 'demo' ? '演示节点清单，未部署、未分配登录信息' : inst.is_demo ? '模拟节点清单与演示访问参数' : '实例化完成后即可通过远程控制台访问节点'}
+            desc={snapshot ? '创建验收实例时保存的设备清单。IP 为声明地址，节点处于离线状态。' : inst.status === 'demo' ? '演示节点清单，未部署、未分配登录信息' : inst.is_demo ? '模拟节点清单与演示访问参数' : '实例化完成后即可通过远程控制台访问节点'}
             icon={<Server className="h-4 w-4" />}
             right={
               <Badge className="border-brand-100 bg-brand-50 text-brand-600">
@@ -162,11 +169,11 @@ export default function InstanceDetail() {
                       <td className="px-4 py-2">
                         <Icon className="h-3.5 w-3.5" style={{ color: m.color }} />
                       </td>
-                      <td className="px-4 py-2 font-medium text-ink-900">{n.name}</td>
-                      <td className="mono-num px-4 py-2 text-ink-600">{n.ip}</td>
+                      <td className="px-4 py-2 font-medium text-ink-900">{n.name}{(quantities.get(n.id) ?? 1) > 1 && ` ×${quantities.get(n.id)}`}</td>
+                      <td className="mono-num px-4 py-2 text-ink-600">{n.ip || '—'}</td>
                       <td className="mono-num px-4 py-2 text-ink-600">{n.ssh_port || '—'}</td>
                       <td className="px-4 py-2">
-                        <div className="flex items-center gap-1.5">
+                        {n.username || n.password ? <div className="flex items-center gap-1.5">
                           <span className="mono-num text-ink-600">{n.username}</span>
                           <span className="text-ink-300">/</span>
                           <span className="mono-num text-ink-600">{n.password}</span>
@@ -179,7 +186,7 @@ export default function InstanceDetail() {
                           >
                             <Copy className="h-3 w-3" />
                           </button>
-                        </div>
+                        </div> : <span className="text-ink-400">—</span>}
                       </td>
                       <td className="px-4 py-2">
                         <Badge
@@ -212,7 +219,7 @@ export default function InstanceDetail() {
           </div>
         </Card>
 
-        <div className="space-y-3">
+        <div className="grid gap-4 lg:grid-cols-2">
           <Card className="p-4">
             <div className="text-[13px] font-semibold text-ink-900">资源详情</div>
             <div className="mt-2">
@@ -223,7 +230,7 @@ export default function InstanceDetail() {
                   { k: '所属资源池', v: inst.station },
                   { k: '业务类型', v: inst.business_name },
                   { k: '部署模式', v: inst.profile?.profile?.name ?? '教学实训' },
-                  { k: '节点规模', v: `${inst.nodes.length} 台` },
+                  { k: '节点规模', v: `${nodeCount} 台` },
                   {
                     k: '资源规格',
                     v: `${inst.profile?.estimate?.cpu ?? '—'} 核 / ${inst.profile?.estimate?.memory_gb ?? '—'} GB`,
@@ -241,10 +248,11 @@ export default function InstanceDetail() {
           <Card className="p-4">
             <div className="text-[13px] font-semibold text-ink-900">镜像与规格</div>
             <div className="mt-2 space-y-2">
-              {Array.from(new Set(inst.nodes.map((n) => n.image))).slice(0, 6).map((img) => (
+              {images.length === 0 && <p className="text-xs text-ink-400">暂无镜像信息</p>}
+              {images.slice(0, 6).map((img) => (
                 <div key={img} className="flex items-center justify-between rounded-lg bg-slate-50 px-2.5 py-1.5">
                   <span className="mono-num text-[11px] text-ink-700">{img}</span>
-                  <Badge className="border-ok/25 bg-ok/10 text-ok">就绪</Badge>
+                  {inst.status === 'demo' ? <Badge>已声明</Badge> : <Badge className="border-ok/25 bg-ok/10 text-ok">就绪</Badge>}
                 </div>
               ))}
               <div className="pt-1 text-[11px] text-ink-400">

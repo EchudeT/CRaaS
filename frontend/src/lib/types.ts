@@ -34,6 +34,8 @@ export interface TopoNode {
   raw_name?: string
   category?: string
   interfaces?: unknown[]
+  network_interfaces?: { ip?: string; zone?: string }[]
+  layer?: string
   entity_type_id?: string
   quantity?: number
   attributes?: Record<string, unknown>

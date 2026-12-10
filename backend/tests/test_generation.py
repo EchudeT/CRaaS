@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 import httpx
 
 from app.routers.topology import router
-from app.services.extraction import EXAMPLES, display_type, generate, parse_and_validate, to_scenario
+from app.services.extraction import EXAMPLES, check_source_facts, display_type, generate, parse_and_validate, to_scenario
 from app.services.generation_jobs import JOBS
 from app.services.llm_client import ModelError, call_model
 from app.services.model_config import ModelConfig, load_config
@@ -23,6 +23,25 @@ def config():
 
 
 class ExtractionTests(unittest.TestCase):
+    def test_inventory_checks_specific_endpoints_and_interface(self):
+        value = json.loads(json.dumps(EXAMPLES[0]["output"]))
+        a, b, gateway = value["entities"][:3]
+        a.update(raw_name="终端A", attributes={"zone": "办公区", "image": "desktop", "ip": "192.0.2.9"})
+        b.update(raw_name="终端B")
+        gateway.update(raw_name="边界网关", attributes={"network_interfaces": [{"zone": "办公区", "ip": "192.0.2.1"}]})
+        text = "终端A（desktop镜像，网口IP192.0.2.9，与边界网关相连）。边界网关使用192.0.2.1（对接办公区）。「终端B」通过N2接口连接「边界网关」。"
+        edge = value["relations"][0]
+        value["relations"] = [{**edge, "source": n["instance_id"], "target": gateway["instance_id"], "interface": "N2"} for n in (a, b)]
+        self.assertEqual(check_source_facts(value, text), [])
+        graph = to_scenario(value, text)
+        self.assertEqual(graph["nodes"][0]["name"], "终端A")
+        self.assertEqual(graph["nodes"][0]["image"], "desktop")
+        self.assertEqual(graph["nodes"][0]["zone"], graph["nodes"][2]["zone"])
+        value["relations"][0]["target"] = b["instance_id"]
+        value["relations"][1]["interface"] = "N22"
+        gateway["attributes"]["network_interfaces"][0]["zone"] = "其他区域"
+        self.assertEqual(len(check_source_facts(value, text)), 3)
+
     def test_reference_display_mappings_and_raw_names(self):
         cases = [
             ({"raw_name": "边界防火墙"}, "firewall"),

@@ -17,6 +17,13 @@ const scenario = {
   links: [0, 1].map((i) => ({ id: `link_${i}`, source: `ptn_${i}`, target: `ptn_${i + 1}`, bandwidth: i ? '10Gbps' : '100Gbps' })),
 }
 const original = JSON.stringify(scenario)
+const layered = computeLayout({ ...scenario, zones: [{ id: 'a' }, { id: 'b' }], links: [],
+  nodes: [['exit', 'a', '出口层'], ['coreB', 'b', '核心层'], ['coreA', 'a', '核心层'], ['access', 'a', '接入层']]
+    .map(([id, zone, layer]) => ({ id, zone, layer, quantity: 1 })) })
+const coords = Object.fromEntries(layered.nodes.map(n => [n.id, n.position]))
+assert.equal(coords.coreA.y, coords.coreB.y)
+assert.ok(coords.exit.y < coords.coreA.y && coords.coreA.y < coords.access.y)
+assert.ok(coords.coreA.x < coords.coreB.x)
 const expanded = computeLayout(scenario)
 const groups = expanded.nodes.filter((n) => n.type === 'net')
 assert.equal(groups.reduce((sum, n) => sum + n.data.dimensions.count, 0), 12, '2/4/6 must display 12 cards')

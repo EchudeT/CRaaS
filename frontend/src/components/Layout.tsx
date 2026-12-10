@@ -25,6 +25,8 @@ const NAV: { group: string; items: { to: string; label: string; icon: LucideIcon
     items: [
       { to: '/topology', label: '智能拓扑构建', icon: Workflow },
       { to: '/templates', label: '场景模板库', icon: Layers },
+      { to: '/training', label: '标注场景库', icon: Layers },
+      { to: '/targets', label: '靶标定义库', icon: Database },
       { to: '/entities', label: '三类实体目录', icon: Database },
     ],
   },
@@ -39,6 +41,7 @@ const NAV: { group: string; items: { to: string; label: string; icon: LucideIcon
     group: '资源封装',
     items: [
       { to: '/resources', label: '资源总览', icon: Boxes },
+      { to: '/resources/targets', label: '靶标资源', icon: Boxes },
       { to: '/resources/images', label: '镜像管理', icon: Disc3 },
       { to: '/resources/compute', label: '计算资源', icon: Cpu },
       { to: '/resources/storage', label: '存储资源', icon: Database },
@@ -55,6 +58,9 @@ const NAV: { group: string; items: { to: string; label: string; icon: LucideIcon
 ]
 
 const TITLES: Record<string, { title: string; sub?: string }> = {
+  '/training': { title: '标注场景库', sub: '训练样本与独立测试集评测' },
+  '/targets': { title: '靶标定义库', sub: 'Target Catalog' },
+  '/resources/targets': { title: '靶标资源', sub: '设备规格、声明与资源映射' },
   '/entities': { title: '三类实体目录', sub: '运营商场景的实体类型、分类与别名' },
   '/': { title: '控制台总览', sub: '靶场平台即服务 · Cyber Range as a Service' },
   '/topology': { title: '智能拓扑构建平台', sub: '自然语言 → IaC 代码 → 可视化拓扑' },

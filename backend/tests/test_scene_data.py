@@ -36,6 +36,21 @@ class SceneDataTests(unittest.TestCase):
         self.db.close()
         self.engine.dispose()
 
+    def test_offline_rehearsal_is_an_immutable_idempotent_snapshot(self):
+        template = self.get("/api/templates")["items"][0]
+        payload = {"template_id": template["id"], "topology": template["topology"]}
+        with patch("app.routers.instances.schedule_deploy", side_effect=AssertionError("offline only")):
+            record = self.client.post("/api/instances/rehearsals", json=payload).json()
+            self.assertEqual(record["status"], "demo")
+            self.assertEqual(record["profile"]["topology_snapshot"], payload["topology"])
+            self.assertEqual(record["id"], self.client.post("/api/instances/rehearsals", json=payload).json()["id"])
+            payload["topology"]["nodes"][0]["name"] = "已编辑设备"
+            self.assertEqual(self.client.post("/api/instances/rehearsals", json=payload).status_code, 409)
+            self.client.put("/api/templates/" + template["id"], json={"topology": payload["topology"]}).raise_for_status()
+            newer = self.client.post("/api/instances/rehearsals", json=payload).json()
+            self.assertNotEqual(record["id"], newer["id"])
+            self.assertNotEqual(self.get("/api/instances/" + record["id"])["nodes"][0]["name"], "已编辑设备")
+
     def get(self, path, **params):
         response = self.client.get(path, params=params)
         self.assertEqual(response.status_code, 200, response.text)
@@ -143,7 +158,7 @@ class SceneDataTests(unittest.TestCase):
             seed()  # 已有数据库也能补充场景数据，不删除用户记录
         self.assertIsNotNone(self.db.get(Template, "user-template"))
 
-    def test_fresh_startup_seeds_legacy_and_scenes_only_once(self):
+    def test_fresh_startup_seeds_only_mobile_scenarios_once(self):
         Base.metadata.drop_all(self.engine)
         Base.metadata.create_all(self.engine)
         self.db.close()
@@ -152,8 +167,8 @@ class SceneDataTests(unittest.TestCase):
             from app.seed import seed
             seed()
             seed()
-        self.assertEqual(len(self.db.scalars(select(Template)).all()), 18)
-        self.assertEqual(len(self.db.scalars(select(Instance)).all()), 7)
+        self.assertEqual(len(self.db.scalars(select(Template)).all()), 6)
+        self.assertEqual(len(self.db.scalars(select(Instance)).all()), 3)
         self.assertTrue(all(c.data_origin == "demo" for c in self.db.scalars(select(ResourceContext))))
 
     def test_demo_metrics_never_query_real_provider_and_destroy_never_calls_platform(self):

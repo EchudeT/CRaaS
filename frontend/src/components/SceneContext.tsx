@@ -1,3 +1,4 @@
+import { TargetDefinition } from './TargetDefinition'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '@/lib/api'
@@ -83,6 +84,7 @@ export function ResourceAssociation({ item, kind, onSaved }: { item: ResourceCon
   return <>
     <ResourceLabel item={item} />
     <button type="button" onClick={edit} className="mt-1 text-[10px] text-brand-600 hover:underline">关联场景</button>
+    <TargetDefinition kind={kind} id={item.id} onSaved={onSaved} />
     <Modal open={open} onClose={() => setOpen(false)} title="关联资源所属场景" width="max-w-lg" footer={<Button onClick={save} disabled={busy}>{busy ? '保存中…' : '保存关联'}</Button>}>
       <p className="mb-3 text-xs leading-6 text-ink-500">可关联多个场景。取消勾选可移除关联；此操作不部署、迁移或删除资源，也不会改变来源标记。</p>
       <div className="space-y-3">{scenes.map((s) => <label key={s.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={chosen.includes(s.id)} onChange={(e) => setChosen(e.target.checked ? [...chosen, s.id] : chosen.filter((id) => id !== s.id))} />{s.name}</label>)}</div>

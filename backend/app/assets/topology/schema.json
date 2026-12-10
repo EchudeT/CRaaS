@@ -137,6 +137,9 @@
             "type": "string",
             "description": "原文明确的链路速率，例如 100Gbps；未指定则为空。兼容旧抽取结果，可省略。"
           },
+          "directed": {
+            "type": "boolean"
+          },
           "evidence": {
             "type": "string",
             "minLength": 1

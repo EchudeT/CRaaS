@@ -18,6 +18,9 @@ import Monitor from '@/pages/Monitor'
 import Scheduler from '@/pages/Scheduler'
 import EntityCatalog from '@/pages/EntityCatalog'
 
+import TrainingLibrary from '@/pages/TrainingLibrary'
+import TargetCatalog from '@/pages/TargetCatalog'
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -26,6 +29,9 @@ export default function App() {
           <Route path="/" element={<Home />} />
           <Route path="/topology" element={<TopologyBuild />} />
           <Route path="/templates" element={<Templates />} />
+          <Route path="/training" element={<TrainingLibrary />} />
+          <Route path="/targets" element={<TargetCatalog />} />
+          <Route path="/resources/targets" element={<TargetCatalog />} />
           <Route path="/entities" element={<EntityCatalog />} />
           <Route path="/templates/:id" element={<TemplateEditor />} />
           <Route path="/orchestrate" element={<Orchestrate />} />

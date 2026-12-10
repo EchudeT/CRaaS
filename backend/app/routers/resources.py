@@ -253,7 +253,10 @@ class ContextIn(BaseModel):
 def assign_context(kind: str, resource_id: str, payload: ContextIn, db: Session = Depends(get_db)):
     """真实资源同步或录入后，复用同一场景关联；来源标记不能由此接口伪造。"""
     model = {"image": Image, "compute": ComputeNode, "storage": StorageResource, "network": NetworkResource}.get(kind)
-    if model is None or db.get(model, resource_id) is None:
+    if kind == "device":
+        from .mobile import source_resource
+        source_resource(kind, resource_id, db)
+    elif model is None or db.get(model, resource_id) is None:
         raise HTTPException(404, "资源不存在")
     scene_ids = validate_scene_ids(payload.scene_ids)
     context = db.get(ResourceContext, (kind, resource_id))

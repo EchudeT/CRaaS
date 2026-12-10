@@ -1,6 +1,10 @@
+import hashlib
+import json
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..catalog import PROFILES, business_name
@@ -19,6 +23,11 @@ class PreviewReq(BaseModel):
     business: str = "pentest"
     station: str = "深圳（总部）资源池"
     profile: str = "training_education"
+
+
+class RehearsalReq(BaseModel):
+    template_id: str
+    topology: dict
 
 
 class DeployReq(BaseModel):
@@ -131,6 +140,38 @@ def _preview(db: Session, t: Template, business: str, station: str, profile_id: 
             "eta_seconds": 6 + len(workload),
         },
     }
+
+
+@router.post("/rehearsals")
+def rehearse(req: RehearsalReq, db: Session = Depends(get_db)) -> dict:
+    template = _template(db, req.template_id)
+    graph = template.topology or {}
+    if graph != req.topology:
+        raise HTTPException(409, "模板内容发生变化，请保存当前拓扑后再创建验收实例")
+    if graph.get("kind") != "logical" or not topo.validate_topology(graph)["passed"]:
+        raise HTTPException(422, "需要通过结构校验的逻辑拓扑")
+    content = json.dumps([template.id, graph], sort_keys=True, ensure_ascii=False).encode()
+    instance_id = "review_" + hashlib.sha256(content).hexdigest()[:24]
+    existing = db.get(Instance, instance_id)
+    if existing:
+        return serialize(existing)
+    record = Instance(id=instance_id, name=template.name + " · 拓扑验收", template_id=template.id,
+                      template_name=template.name, business=template.business, status="demo",
+                      stage="拓扑快照已生成", progress=100, station="离线验收",
+                      nodes=[{**node, "status": "demo", "username": "", "password": "", "ssh_port": 0}
+                             for node in graph["nodes"]],
+                      profile={"is_demo": True, "scene": graph.get("meta", {}).get("scene", ""),
+                               "profile": {"name": "离线验收"}, "topology_snapshot": graph})
+    db.add(record)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = db.get(Instance, instance_id)
+        if existing:
+            return serialize(existing)
+        raise
+    return serialize(record)
 
 
 @router.post("/preview")

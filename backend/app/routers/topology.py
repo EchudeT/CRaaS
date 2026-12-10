@@ -33,7 +33,7 @@ def meta() -> dict:
         model_config = {}
     return {
         "business": BUSINESS,
-        "industries": INDUSTRIES,
+        "industries": [],
         "stations": STATIONS,
         "profiles": PROFILES,
         "llm": {
@@ -51,7 +51,8 @@ def meta() -> dict:
 
 @router.get("/topology/presets")
 def presets() -> dict:
-    return {"items": topo.presets()}
+    from ..services.extraction import EXAMPLES, to_scenario
+    return {"items": [{"name": e["sample_id"], "description": e["input"], "topology": to_scenario(e["output"], e["input"])} for e in EXAMPLES]}
 
 
 @router.post("/topology/generate")
@@ -96,6 +97,5 @@ def validate(req: TopologyReq) -> dict:
 
 
 @router.post("/topology/rebuild")
-def rebuild(req: GenerateReq) -> dict:
-    scenario = topo.build_scenario(req.description, req.industry, req.business, name=req.name)
-    return {"scenario": scenario, "validation": topo.validate_topology(scenario), "generator": "rule-engine"}
+async def rebuild(req: GenerateReq) -> dict:
+    return await generate(req)

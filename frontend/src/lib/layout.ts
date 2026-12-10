@@ -15,6 +15,12 @@ export const INSTANCE_PAD = 12
 export const INSTANCE_HEADER = 32
 export const MAX_VISIBLE_INSTANCES = 50
 
+const relationNames: Record<string, string> = {
+  connects_to: '连接', controls: '控制', manages: '管理', queries: '查询', contains: '包含',
+  registers: '注册', routes_for: '路由', realizes: '实现', provisions: '提供资源',
+  accesses: '访问', collects_from: '采集', authenticates_via: '鉴权', stores_data_in: '存储',
+}
+
 export function nodeDimensions(node: TopoNode, expandQuantities = false) {
   const quantity = Number.isSafeInteger(node.quantity) && node.quantity! > 1 ? node.quantity! : 1
   const count = expandQuantities ? Math.min(quantity, MAX_VISIBLE_INSTANCES) : 1
@@ -42,6 +48,43 @@ function defaultPositions(scenario: Scenario, expandQuantities: boolean): Map<st
     if (!byZone.has(n.zone)) byZone.set(n.zone, [])
     byZone.get(n.zone)!.push(n)
   })
+
+  // Keep equivalent network tiers aligned across domains, including domains
+  // with no device in the exit tier. Saved positions still take precedence.
+  const tiers = ['出口层', '核心层', '汇聚层', '接入层']
+  if (scenario.nodes.some(n => tiers.includes(n.layer || ''))) {
+    const tierOf = (n: TopoNode) => tiers.includes(n.layer || '') ? n.layer! : ''
+    const widths = new Map(zones.map(z => [z.id, PANEL_W]))
+    let y = HEADER + PAD
+    for (const tier of [...tiers, '']) {
+      let nextTierY = y
+      for (const zone of zones) {
+        const members = (byZone.get(zone.id) ?? []).filter(n => tierOf(n) === tier)
+        let rowY = y
+        for (let i = 0; i < members.length; i += 2) {
+          let x = PAD
+          let rowHeight = 0
+          for (const n of members.slice(i, i + 2)) {
+            const size = nodeDimensions(n, expandQuantities)
+            pos.set(n.id, { x, y: rowY })
+            widths.set(zone.id, Math.max(widths.get(zone.id)!, x + size.width + PAD))
+            x += size.width + GAP_Y
+            rowHeight = Math.max(rowHeight, size.height)
+          }
+          rowY += rowHeight + GAP_Y
+        }
+        nextTierY = Math.max(nextTierY, rowY)
+      }
+      y = nextTierY
+    }
+    let column = 0
+    for (const zone of zones) {
+      pos.set(`zone:${zone.id}`, { x: column, y: 0 })
+      for (const n of byZone.get(zone.id) ?? []) pos.get(n.id)!.x += column
+      column += widths.get(zone.id)! + GAP_Y
+    }
+    return pos
+  }
 
   const panelSizes = zones.map((z) => {
     const members = byZone.get(z.id) ?? []
@@ -178,7 +221,7 @@ export function computeLayout(
       type: 'default',
       zIndex: 1,
       animated: (l.bandwidth || '').includes('10G'),
-      label: opts.withLabels ? (l.label || [l.interface, l.protocol, l.bandwidth].filter(Boolean).join(' · ') || l.relation_type || `${l.src_port} · ${l.cidr || l.bandwidth}`) : undefined,
+      label: opts.withLabels ? (relationNames[l.label || ''] || l.label || [l.interface, l.protocol, l.bandwidth].filter(Boolean).join(' · ') || relationNames[l.relation_type || ''] || l.relation_type || `${l.src_port} · ${l.cidr || l.bandwidth}`) : undefined,
       markerEnd: l.directed ? { type: MarkerType.ArrowClosed } : undefined,
       style: l.relation_type && l.relation_type !== 'connects_to' ? { strokeDasharray: '5 3' } : undefined,
       labelShowBg: true,

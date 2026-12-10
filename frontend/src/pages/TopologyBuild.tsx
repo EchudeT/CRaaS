@@ -10,19 +10,18 @@ import {
   Wand2,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, type Meta } from '@/lib/api'
-import type { GenerateResult } from '@/lib/types'
+import { mobile } from '@/lib/mobile'
+import type { GenerateResult, Scenario } from '@/lib/types'
 import { CodeView } from '@/components/CodeView'
 import { TopologyCanvas } from '@/components/TopologyCanvas'
 import { Badge, Button, Card, CardHeader, Field, Input, Modal, Select, Textarea, Tabs, toast } from '@/components/ui'
 import { cn } from '@/lib/utils'
 
-const SCENE_PRESETS = [
-  { name: '5G 核心网', description: '创建通信网络及服务场景：部署2个AMF实例、1个SMF和1个UPF。AMF通过N11接口连接SMF，SMF通过N4/PFCP接口控制UPF。' },
-  { name: '数据中心', description: '创建新型数据中心网络及服务场景：部署2台骨干接入路由器AR、2台资源池出口路由器CE和2台SDN TOR交换机。AR通过100GE链路连接CE，CE通过25GE链路连接SDN TOR交换机。' },
-  { name: '城域网', description: '创建新型城域网及服务场景：部署2台核心PTN设备、4台汇聚PTN设备、6台接入PTN设备。核心PTN通过100GE链路连接汇聚PTN，汇聚PTN通过10GE链路连接接入PTN。' },
-]
+import SCENE_PRESETS from '@/lib/referenceScenarios.json'
+import { TopologyEvidence } from '@/components/TopologyEvidence'
+import { deviceName } from '@/lib/deviceNames'
 
 export default function TopologyBuild() {
   const nav = useNavigate()
@@ -30,7 +29,9 @@ export default function TopologyBuild() {
   const [desc, setDesc] = useState(
     SCENE_PRESETS[0].description,
   )
-  const [industry, setIndustry] = useState('general')
+  const [params]=useSearchParams()
+  const sampleId=params.get('sample')
+  const inputOnly=params.get('mode')==='generate'
   const [business, setBusiness] = useState('drill')
   const [loading, setLoading] = useState(false)
   const [scene, setScene] = useState('auto')
@@ -41,6 +42,8 @@ export default function TopologyBuild() {
   const [result, setResult] = useState<GenerateResult | null>(null)
   const [tab, setTab] = useState('topo')
   const [selected, setSelected] = useState<string | null>(null)
+  const [recognized,setRecognized]=useState('')
+  const [recognizing,setRecognizing]=useState(false)
   const [saveOpen, setSaveOpen] = useState(false)
   const [saveName, setSaveName] = useState('')
 
@@ -50,6 +53,36 @@ export default function TopologyBuild() {
     return () => { mounted.current = false }
   }, [])
 
+  useEffect(()=>{
+    if(!sampleId)return
+    let active=true
+    setResult(null)
+    mobile.sample(sampleId).then(async g=>{
+      if(!active)return
+      setDesc(g.description);setScene(g.meta.scene||'auto');setSelected(null);setTab('topo');setSaveName(g.name)
+      if(inputOnly)return
+      const validation=await api.validate(g)
+      if(active)setResult({scenario:g,validation,generator:'annotation'})
+    }).catch(e=>{if(active)setError(String(e))})
+    return ()=>{active=false}
+  },[sampleId,inputOnly])
+
+  const revision=useRef(0)
+  function editGraph(g:Scenario){
+    const token=++revision.current
+    g={...g,meta:{...g.meta,node_count:g.nodes.length,link_count:g.links.length,host_count:g.nodes.reduce((n,v)=>n+(v.quantity??1),0)}}
+    setResult(old=>old?{...old,scenario:g}:null)
+    api.validate(g).then(validation=>{if(token===revision.current)setResult(old=>old?.scenario===g?{...old,validation}:old)}).catch(e=>toast(String(e),'error'))
+  }
+
+  useEffect(()=>{setRecognized('')},[desc,scene])
+  async function recognize(){
+    setRecognizing(true)
+    try{
+      const r=await mobile.recognize(scene,desc)
+      setRecognized(r.model+' · '+r.entity_ids.length+' 类 · '+r.entity_ids.join('、'))
+    }catch(e){toast(String(e),'error')}finally{setRecognizing(false)}
+  }
   const code = useMemo(() => {
     if (!result) return '// 等待生成场景描述代码…'
     return JSON.stringify(result.scenario, null, 2)
@@ -70,7 +103,8 @@ export default function TopologyBuild() {
     try {
       const currentMeta = await api.meta()
       setMeta(currentMeta)
-      let job = await api.startGeneration({ description: desc, industry, business, scene })
+      const preset = SCENE_PRESETS.find(item => item.description === desc.trim())
+      let job = await api.startGeneration({ description: desc, industry: 'mobile', business, scene, name: preset?.name })
       while (job.status === 'queued' || job.status === 'running') {
         if (!mounted.current) return
         setStage(job.status === 'queued' ? '等待模型处理…' : `${job.stage === 'repairing' ? '正在修复并校验结果' : 'AI 正在抽取实体与关系'} · 已接收 ${job.characters.toLocaleString()} 字符`)
@@ -81,6 +115,7 @@ export default function TopologyBuild() {
       if (job.status === 'failed' || !job.result) throw new Error(job.error || '生成失败')
       const r = job.result
       setResult(r)
+      setSaveName(r.scenario.name)
       setTab('topo')
       setSelected(null)
       toast(`已由 ${r.model || 'AI'} 生成 ${r.scenario.nodes.length} 个逻辑节点 / ${r.scenario.links.length} 条关系`)
@@ -96,6 +131,8 @@ export default function TopologyBuild() {
   async function saveTemplate() {
     if (!result) return
     try {
+      const validation=await api.validate(result.scenario)
+      if(!validation.passed){toast('请修复拓扑校验错误后保存','error');return}
       const t = await api.createTemplate({
         name: saveName || result.scenario.name,
         description: result.scenario.description,
@@ -115,7 +152,7 @@ export default function TopologyBuild() {
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-4 xl:grid-cols-[400px_minmax(0,1fr)]">
+      <div className="grid gap-4 xl:grid-cols-[340px_minmax(0,1fr)]">
         {/* 左：输入 */}
         <Card className="flex flex-col">
           <CardHeader
@@ -144,16 +181,6 @@ export default function TopologyBuild() {
               ]} />
             </Field>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="行业选择">
-                <Select
-                  value={industry}
-                  onChange={setIndustry}
-                  options={(meta?.industries ?? [{ id: 'general', name: '通用场景' }]).map((i) => ({
-                    value: i.id,
-                    label: i.name,
-                  }))}
-                />
-              </Field>
               <Field label="业务类型">
                 <Select
                   value={business}
@@ -164,12 +191,12 @@ export default function TopologyBuild() {
             </div>
 
             <div>
-              <div className="mb-1.5 text-[11.5px] text-ink-400">示例场景</div>
+              <div className="mb-1.5 text-[11.5px] text-ink-400">《三场景》参考路径</div>
               <div className="flex flex-wrap gap-1.5">
                 {SCENE_PRESETS.map((p) => (
                   <button
                     key={p.name}
-                    onClick={() => { setDesc(p.description); setScene('auto') }}
+                    onClick={() => { setDesc(p.description); setScene('auto'); setResult(null); setError('') }}
                     disabled={loading}
                     className="cursor-pointer rounded-md border border-line bg-white px-2 py-1 text-[11.5px] text-ink-700 transition-colors hover:border-brand-300 hover:text-brand-600"
                   >
@@ -179,6 +206,9 @@ export default function TopologyBuild() {
               </div>
             </div>
 
+            {scene!=='auto'&&<div className="space-y-2"><button type="button" disabled={recognizing||!desc.trim()} onClick={recognize} className="text-xs text-brand-700 underline">{recognizing?'实体识别中…':'离线识别实体类型'}</button>
+              {recognized&&<p className="max-h-28 overflow-auto break-all text-xs">{recognized}</p>}</div>}
+            <Link className="self-start text-xs text-brand-700 underline" to="/training">从标注场景库选择</Link>
             <div className="mt-auto flex items-center gap-2 pt-1">
               <Button variant="primary" onClick={generate} disabled={loading} icon={loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}>
                 {loading ? '生成中…' : '生成拓扑图'}
@@ -215,7 +245,8 @@ export default function TopologyBuild() {
                 onChange={setTab}
                 items={[
                   { value: 'topo', label: '拓扑预览' },
-                  { value: 'code', label: 'IaC 代码' },
+                  { value: 'facts', label: '设备与连线' },
+                  { value: 'code', label: '拓扑 JSON' },
                 ]}
               />
             }
@@ -227,10 +258,13 @@ export default function TopologyBuild() {
                   scenario={result.scenario}
                   withLabels
                   height={560}
+                  editable
+                  onEdit={editGraph}
+                  onDragStop={positions=>editGraph({...result.scenario,nodes:result.scenario.nodes.map(n=>({...n,...positions[n.id]}))})}
                   selectedId={selected}
                   onSelect={setSelected}
                 />
-              ) : (
+              ) : tab === 'facts' ? <TopologyEvidence scenario={result.scenario} /> : (
                 <div className="overflow-hidden rounded-xl border border-line">
                   <div className="flex items-center justify-between border-b border-line bg-slate-50 px-3 py-1.5">
                     <span className="flex items-center gap-1.5 text-[11.5px] text-ink-500">
@@ -330,7 +364,7 @@ export default function TopologyBuild() {
         </Card>
 
         <Card>
-          <CardHeader title="节点属性" desc={node ? node.name : '在拓扑中点击节点查看'} icon={<Network className="h-4 w-4" />} />
+          <CardHeader title="节点属性" desc={node ? deviceName(node) : '在拓扑中点击节点查看'} icon={<Network className="h-4 w-4" />} />
           <div className="px-5 py-4">
             {node ? (
               <div className="space-y-2.5 text-[12px]">
@@ -339,6 +373,8 @@ export default function TopologyBuild() {
                   ['实体编码', node.entity_type_id || '—'],
                   ['数量', String(node.quantity ?? 1)],
                   ['所属区域', result?.scenario.zones.find((z) => z.id === node.zone)?.name ?? '—'],
+                  ['网络层级', node.layer || '未指定'],
+                  ['网络接口', node.network_interfaces?.map((nic) => [nic.zone, nic.ip].filter(Boolean).join(' · ')).join(' / ') || '未指定'],
                   ['IP 地址', node.ip || '未指定'],
                   ['镜像', node.image || '待映射'],
                   ['原文依据', node.evidence || '—'],
@@ -351,7 +387,7 @@ export default function TopologyBuild() {
                 {node.attributes && <pre className="overflow-auto rounded-lg bg-slate-50 p-3 text-[11px]">{JSON.stringify(node.attributes, null, 2)}</pre>}
                 {result?.scenario.links.filter((l) => l.source === node.id || l.target === node.id).map((l) => (
                   <div key={l.id} className="rounded-lg border border-line p-2 text-[11px]">
-                    <div>{result.scenario.nodes.find((n) => n.id === l.source)?.name} → {result.scenario.nodes.find((n) => n.id === l.target)?.name}</div>
+                    <div>{result.scenario.nodes.find((n) => n.id === l.source)?.name} {l.directed ? '→' : '—'} {result.scenario.nodes.find((n) => n.id === l.target)?.name}</div>
                     <div className="text-ink-500">{[l.relation_type, l.interface, l.protocol, l.bandwidth].filter(Boolean).join(' · ')}</div>
                     {l.evidence && <div className="mt-1 text-ink-400">{l.evidence}</div>}
                   </div>
@@ -386,7 +422,7 @@ export default function TopologyBuild() {
         </Field>
         <div className="mt-3 rounded-lg bg-slate-50 px-3 py-2.5 text-[12px] text-ink-500">
           将保存 {result?.scenario.zones.length ?? 0} 个区域 / {result?.scenario.nodes.length ?? 0} 个节点 /
-          {result?.scenario.links.length ?? 0} 条链路，来源标记为「{result?.generator === 'llm' ? 'LLM 生成' : '规则引擎'}」。
+          {result?.scenario.links.length ?? 0} 条链路，来源标记为「{result?.generator === 'annotation' ? '训练标注副本' : 'LLM 生成'}」。
         </div>
       </Modal>
     </div>

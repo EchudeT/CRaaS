@@ -56,7 +56,7 @@ export const api = {
   presets: () => req<{ items: { name: string; description: string; topology: Scenario }[] }>('/topology/presets'),
   generate: (body: { description: string; industry?: string; business?: string; name?: string }) =>
     post<GenerateResult>('/topology/generate', body),
-  startGeneration: (body: { description: string; industry?: string; business?: string; scene?: string }) =>
+  startGeneration: (body: { description: string; industry?: string; business?: string; scene?: string; name?: string }) =>
     post<GenerationJob>('/topology/jobs', body),
   generationJob: (id: string) => req<GenerationJob>(`/topology/jobs/${id}`),
   rebuild: (body: { description: string; industry?: string; business?: string; name?: string }) =>
@@ -92,6 +92,7 @@ export const api = {
     req<{ running: number; provisioning: number; failed: number; destroyed: number; total_nodes: number }>(
       '/instances/stats',
     ),
+  rehearse: (template_id: string, topology: Scenario) => post<Instance>('/instances/rehearsals', { template_id, topology }),
   preview: (body: { template_id: string; business: string; station: string; profile: string }) =>
     post<Preview>('/instances/preview', body),
   deploy: (body: {

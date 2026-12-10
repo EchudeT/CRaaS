@@ -145,3 +145,13 @@ class ResourceContext(Base):
     resource_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     scene_ids: Mapped[list] = mapped_column(JSON, default=list)
     data_origin: Mapped[str] = mapped_column(String(32), default="registered")
+
+
+class TargetBinding(Base):
+    __tablename__ = "target_bindings"
+    kind: Mapped[str] = mapped_column(String(32), primary_key=True)
+    resource_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    target_ids: Mapped[list] = mapped_column(JSON)
+    definition: Mapped[str] = mapped_column(Text)
+    program: Mapped[dict] = mapped_column(JSON)
+    revision: Mapped[int] = mapped_column(Integer)

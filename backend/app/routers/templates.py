@@ -32,6 +32,12 @@ class TemplatePatch(BaseModel):
     topology: dict | None = None
 
 
+def check_mobile_template(graph):
+    from ..services.extraction import CATALOG
+    if (graph.get("meta") or {}).get("scene") not in CATALOG["scenes"]:
+        raise HTTPException(422,"模板须归属中国移动三个网络场景之一")
+
+
 def serialize(t: Template) -> dict:
     return {
         **template_context(t),
@@ -69,6 +75,7 @@ def list_templates(q: str = "", business: str = "", industry: str = "", scene: s
 @router.post("")
 def create_template(payload: TemplateIn, db: Session = Depends(get_db)) -> dict:
     scenario = payload.topology
+    check_mobile_template(scenario)
     t = Template(
         id=f"tpl_{uuid.uuid4().hex[:10]}",
         name=payload.name,
@@ -108,6 +115,7 @@ def update_template(template_id: str, payload: TemplatePatch, db: Session = Depe
     if payload.business is not None:
         t.business = payload.business
     if payload.topology is not None:
+        check_mobile_template(payload.topology)
         t.topology = payload.topology
         t.zone_count = len(payload.topology.get("zones", []))
         t.node_count = len(payload.topology.get("nodes", []))

@@ -54,7 +54,7 @@ def build_prompt(text, scene_id="auto"):
     extra = """
 这是事实抽取任务，不是补全设计。不得添加原文没有的互联网、网关、IP、镜像、规格或连接。
 不限制实体数量；逐段保留所有明确出现的实体和关系。category 使用目录中的 category_id。
-接口、协议、光纤不是独立实体。同一实体多个实例数量记为 quantity；不同部署地点分别建实体。
+接口、协议、光纤不是独立实体。仅在没有独立标识、地址或对端时按 quantity 计数；分别命名的设备逐台建实体。
 evidence 引用原文短句。原文未提供的属性省略，禁止套用示例属性。
 保留关系的方向、relation_type、接口和协议，不要将管理、认证、承载关系改成物理连线。
 关系增加 bandwidth 字符串：原文明示100GE、10GE链路时分别填100Gbps、10Gbps，未指定则填空字符串。
@@ -88,8 +88,19 @@ def parse_and_validate(content):
     if len(ids) != len(set(ids)):
         errors.append("instance_id 不得重复")
     for entity in value["entities"]:
-        if entity["entity_type_id"] not in types:
+        if entity["entity_type_id"] not in types and entity["entity_type_id"] != "SOURCE_DEVICE":
             errors.append("实体类型不属于场景目录：" + entity["entity_type_id"])
+        attrs = entity["attributes"]
+        for key in ("zone", "layer", "image", "ip"):
+            if key in attrs and not isinstance(attrs[key], str):
+                errors.append(f"{entity['raw_name']} 的 {key} 必须为字符串")
+        if "network_interfaces" in attrs and not (
+            isinstance(attrs["network_interfaces"], list) and all(
+                isinstance(nic, dict) and isinstance(nic.get("ip", ""), str)
+                and isinstance(nic.get("zone", ""), str) for nic in attrs["network_interfaces"]
+            )
+        ):
+            errors.append(f"{entity['raw_name']} 的 network_interfaces 必须为网卡对象列表")
     keys = set()
     for relation in value["relations"]:
         if relation["source"] not in ids or relation["target"] not in ids:
@@ -111,6 +122,8 @@ def display_type(entity):
     )).lower()
     if any(x in text for x in ("firewall", "防火墙", "waf")):
         return "firewall"
+    if "plc" in text or "可编程逻辑控制器" in text:
+        return "plc"
     if any(x in text for x in ("switch", "交换机", "tor", "spine", "leaf")):
         return "switch"
     if any(x in text for x in ("router", "路由", "网关", "gateway")) or re.search(r"(?:^|\s)(?:ce|ecr)(?:\s|$)", text):
@@ -129,19 +142,26 @@ def to_scenario(extraction, description, industry="general", business="pentest",
     groups = {}
     for entity in extraction["entities"]:
         category = entity["category"]
-        if category not in groups:
-            category_name = next((c[category] for c in CATEGORIES.values() if category in c), category)
-            zone = {"id": "zone_" + category, "name": category_name, "cidr": "", "color": COLORS[len(zones) % len(COLORS)]}
-            zones.append(zone)
-            groups[category] = zone
         attrs = entity["attributes"]
+        nics = attrs.get("network_interfaces", [])
+        # A border device is drawn once. Its other network attachments remain on its NICs.
+        placement = attrs.get("zone") or next((nic["zone"] for nic in nics if nic.get("zone")), "")
+        group = ("zone", placement) if placement else ("category", category)
+        if group not in groups:
+            category_name = next((c[category] for c in CATEGORIES.values() if category in c), category)
+            zone = {"id": f"area_{len(zones) + 1}" if placement else "zone_" + category,
+                    "name": placement or ("其他设备" if category == "source_equipment" else category_name),
+                    "cidr": "", "color": COLORS[len(zones) % len(COLORS)]}
+            zones.append(zone)
+            groups[group] = zone
         interface_value = attrs.get("interfaces") or attrs.get("interface") or []
         interfaces = (list(interface_value) if isinstance(interface_value, list) else
                       [part.strip() for part in re.split(r"[、,，/]", str(interface_value)) if part.strip()])
         nodes.append({
-            "id": entity["instance_id"], "name": entity["canonical_name"], "type": display_type(entity),
-            "zone": groups[category]["id"], "ip": str(attrs.get("management_ip") or attrs.get("ip") or ""),
-            "image": "", "flavor": "", "cpu": 0, "memory": 0, "disk": 0, "ports": 0,
+            "id": entity["instance_id"], "name": entity["raw_name"], "type": display_type(entity),
+            "zone": groups[group]["id"], "ip": str(attrs.get("management_ip") or attrs.get("ip") or ""),
+            "image": attrs.get("image", ""), "flavor": "", "cpu": 0, "memory": 0, "disk": 0, "ports": 0,
+            "network_interfaces": nics, "layer": attrs.get("layer", ""),
             "role": entity["canonical_name"], "status": "planned",
             "canonical_name": entity["canonical_name"], "interfaces": interfaces,
             **{k: entity[k] for k in ("entity_type_id", "quantity", "attributes", "raw_name", "category", "evidence", "confidence")},
@@ -168,6 +188,69 @@ def to_scenario(extraction, description, industry="general", business="pentest",
     }
 
 
+def check_source_facts(extraction, description):
+    """Check explicit identifiers and simple quoted endpoint pairs before accepting model output."""
+    errors = []
+    entities = extraction["entities"]
+    named = {e["raw_name"]: e["instance_id"] for e in entities}
+    edges = {(r["source"], r["target"]) for r in extraction["relations"]}
+    for left, via, right in re.findall(r"「([^「」]+)」(?:通过([^「」。；\n]{1,30}?))?(?:连接|接入|对接)「([^「」]+)」", description):
+        a, b = named.get(left), named.get(right)
+        for name, identifier in ((left, a), (right, b)):
+            if not identifier:
+                errors.append(f"遗漏或合并了原文命名设备：{name}")
+        if (a, b) not in edges and (b, a) not in edges:
+            errors.append(f"缺少明确连接：{left} — {right}")
+        elif via and re.fullmatch(r"[A-Za-z0-9/-]+接口", via):
+            interface = via.removesuffix("接口").lower()
+            matched = [r for r in extraction["relations"] if {r["source"], r["target"]} == {a, b}]
+            if not any(re.search(r"(?<![a-z0-9-])" + re.escape(interface) + r"(?![a-z0-9-])",
+                                 r["interface"].lower()) for r in matched):
+                errors.append(f"{left} — {right} 的接口应为 {interface.upper()}")
+    ip_pattern = r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])"
+    addresses = set()
+    owners = {}
+    for e in entities:
+        attrs = e["attributes"]
+        values = [attrs.get("ip", ""), attrs.get("management_ip", "")]
+        values += [nic.get("ip", "") for nic in attrs.get("network_interfaces", [])]
+        for value in values:
+            for address in re.findall(ip_pattern, str(value)):
+                addresses.add(address)
+                owners.setdefault(address, set()).add(e["instance_id"])
+        if e["entity_type_id"] == "SOURCE_DEVICE" and e["raw_name"] not in description:
+            errors.append(f"自定义设备名称缺少原文依据：{e['raw_name']}")
+    required_ips = set(re.findall(r"(?:网口\s*(?:IP)?|IP\s*地址|IP|地址)\s*[为是：:]?\s*(" + ip_pattern + r")(?!/\d)", description, re.I))
+    # Bind an explicitly paired NIC address to its stated zone, even if the
+    # address appears only after "分别为" in a multi-interface inventory.
+    nic_bindings = {(nic.get("ip"), re.sub(r"\s+", "", nic.get("zone", "")).lower())
+                    for e in entities for nic in e["attributes"].get("network_interfaces", [])}
+    for ip, zone in re.findall(r"(" + ip_pattern + r")\s*[（(]\s*对接\s*([^()（）]+?)\s*[）)]", description):
+        if (ip, re.sub(r"\s+", "", zone).lower()) not in nic_bindings:
+            errors.append(f"未记录网卡与区域的对应关系：{ip} — {zone}")
+    for address in sorted(required_ips - addresses):
+        errors.append(f"设备地址未记录在 ip 或 network_interfaces 中：{address}")
+    # Repeated inventory clauses identify endpoints independently of the number of
+    # types in the catalog, e.g. "终端（desk镜像，IP ...，与出口网关相连）".
+    for clause in re.findall(r"[（(]([^()（）]*)[）)]", description):
+        peer = re.search(r"与\s*([^，,、）]+?)\s*(?:相连|连接)", clause)
+        ips = re.findall(ip_pattern, clause)
+        if peer and len(ips) == 1:
+            targets = {e["instance_id"] for e in entities if peer[1].strip() in (e["raw_name"], e["canonical_name"])}
+            sources = owners.get(ips[0], set())
+            if not any((a, b) in edges or (b, a) in edges for a in sources for b in targets):
+                errors.append(f"请保留原文设备名和连线：{ips[0]} — {peer[1].strip()}")
+            image = re.search(r"([\w.-]+)\s*镜像", clause, re.ASCII)
+            if image and not any(e["instance_id"] in sources and e["attributes"].get("image") == image[1] for e in entities):
+                errors.append(f"{ips[0]} 的镜像应为 {image[1]}")
+    clauses = re.split(r"[；;。\n]", description)
+    if not edges and any(re.search(r"相连|连接至|通过.{0,12}连接|对接「", clause)
+                         and not re.search(r"不相连|不连接|未连接|不与|不互通|禁止|隔离", clause)
+                         for clause in clauses):
+        errors.append("原文描述了连接，但结果没有任何实体间关系")
+    return errors
+
+
 async def generate(description, industry, business, name, scene_id, config, progress=None):
     system = build_prompt(description, scene_id)
     messages = [{"role": "user", "content": description}]
@@ -179,6 +262,10 @@ async def generate(description, industry, business, name, scene_id, config, prog
                 progress("repairing" if attempt else "generating", chars)
         content, _usage = await call_model(config, system, messages, streamed)
         extraction, errors = parse_and_validate(content)
+        if extraction == {"out_of_scope": True}:
+            raise ModelError("目前支持中国移动通信网络、数据中心和城域网三类场景，请调整需求")
+        if not errors:
+            errors = check_source_facts(extraction, description)
         if not errors:
             from .topology import validate_topology
             scenario = to_scenario(extraction, description, industry, business, name, config.model)
@@ -188,7 +275,7 @@ async def generate(description, industry, business, name, scene_id, config, prog
         if attempt == 0:
             messages += [{"role": "assistant", "content": content},
                          {"role": "user", "content": "修复以下错误并返回完整 JSON，保持原文事实：\n" + json.dumps(errors, ensure_ascii=False)}]
-    raise ModelError("模型结果在一次修复后仍未通过结构校验，请补充或简化描述后重试")
+    raise ModelError("模型修复后仍未通过校验：" + "；".join(errors[:4])[:420])
 
 
 def validate_logical(scenario):
