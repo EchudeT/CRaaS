@@ -7,13 +7,15 @@ import {
   Network,
   Save,
   Sparkles,
+  Square,
   Wand2,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type SetStateAction } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, type Meta } from '@/lib/api'
 import { mobile } from '@/lib/mobile'
 import type { GenerateResult, Scenario } from '@/lib/types'
+import { useTopologyGeneration } from '@/lib/topologyGeneration'
 import { CodeView } from '@/components/CodeView'
 import { TopologyCanvas } from '@/components/TopologyCanvas'
 import { Badge, Button, Card, CardHeader, Field, Input, Modal, Select, Textarea, Tabs, toast } from '@/components/ui'
@@ -26,44 +28,42 @@ import { deviceName } from '@/lib/deviceNames'
 export default function TopologyBuild() {
   const nav = useNavigate()
   const [meta, setMeta] = useState<Meta | null>(null)
-  const [desc, setDesc] = useState(
-    SCENE_PRESETS[0].description,
-  )
+  const generation = useTopologyGeneration()
+  const { desc, business, loading, scene, stage, elapsed, error, result, tab, selected, saveName } = generation
+  const setDesc = (value: string) => generation.set('desc', value)
+  const setBusiness = (value: string) => generation.set('business', value)
+  const setScene = (value: string) => generation.set('scene', value)
+  const setResult = (value: SetStateAction<GenerateResult | null>) => generation.set('result', value)
+  const setError = (value: string) => generation.set('error', value)
+  const setTab = (value: string) => generation.set('tab', value)
+  const setSelected = (value: string | null) => generation.set('selected', value)
+  const setSaveName = (value: string) => generation.set('saveName', value)
   const [params]=useSearchParams()
   const sampleId=params.get('sample')
   const inputOnly=params.get('mode')==='generate'
-  const [business, setBusiness] = useState('drill')
-  const [loading, setLoading] = useState(false)
-  const [scene, setScene] = useState('auto')
-  const [stage, setStage] = useState('')
-  const [elapsed, setElapsed] = useState(0)
-  const [error, setError] = useState('')
-  const mounted = useRef(true)
-  const [result, setResult] = useState<GenerateResult | null>(null)
-  const [tab, setTab] = useState('topo')
-  const [selected, setSelected] = useState<string | null>(null)
   const [recognized,setRecognized]=useState('')
   const [recognizing,setRecognizing]=useState(false)
   const [saveOpen, setSaveOpen] = useState(false)
-  const [saveName, setSaveName] = useState('')
 
   useEffect(() => {
-    mounted.current = true
-    api.meta().then(setMeta).catch(() => setMeta(null))
-    return () => { mounted.current = false }
+    let active = true
+    api.meta().then((value) => { if (active) setMeta(value) }).catch(() => { if (active) setMeta(null) })
+    return () => { active = false }
   }, [])
 
   useEffect(()=>{
-    if(!sampleId)return
+    const sampleKey = `${sampleId}:${inputOnly}`
+    if(!sampleId || generation.loading || generation.sampleKey === sampleKey)return
     let active=true
+    const token = ++revision.current
     setResult(null)
     mobile.sample(sampleId).then(async g=>{
-      if(!active)return
+      if(!active || token !== revision.current)return
       setDesc(g.description);setScene(g.meta.scene||'auto');setSelected(null);setTab('topo');setSaveName(g.name)
-      if(inputOnly)return
+      if(inputOnly){generation.set('sampleKey', sampleKey);return}
       const validation=await api.validate(g)
-      if(active)setResult({scenario:g,validation,generator:'annotation'})
-    }).catch(e=>{if(active)setError(String(e))})
+      if(active && token === revision.current){setResult({scenario:g,validation,generator:'annotation'});generation.set('sampleKey', sampleKey)}
+    }).catch(e=>{if(active && token === revision.current)setError(String(e))})
     return ()=>{active=false}
   },[sampleId,inputOnly])
 
@@ -93,39 +93,8 @@ export default function TopologyBuild() {
       toast('请先描述要构建的场景', 'error')
       return
     }
-    setLoading(true)
-    setResult(null)
-    setError('')
-    setElapsed(0)
-    setStage('提交生成任务…')
-    const started = Date.now()
-    const timer = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 1000)
-    try {
-      const currentMeta = await api.meta()
-      setMeta(currentMeta)
-      const preset = SCENE_PRESETS.find(item => item.description === desc.trim())
-      let job = await api.startGeneration({ description: desc, industry: 'mobile', business, scene, name: preset?.name })
-      while (job.status === 'queued' || job.status === 'running') {
-        if (!mounted.current) return
-        setStage(job.status === 'queued' ? '等待模型处理…' : `${job.stage === 'repairing' ? '正在修复并校验结果' : 'AI 正在抽取实体与关系'} · 已接收 ${job.characters.toLocaleString()} 字符`)
-        await new Promise((resolve) => setTimeout(resolve, 1500))
-        if (!mounted.current) return
-        job = await api.generationJob(job.id)
-      }
-      if (job.status === 'failed' || !job.result) throw new Error(job.error || '生成失败')
-      const r = job.result
-      setResult(r)
-      setSaveName(r.scenario.name)
-      setTab('topo')
-      setSelected(null)
-      toast(`已由 ${r.model || 'AI'} 生成 ${r.scenario.nodes.length} 个逻辑节点 / ${r.scenario.links.length} 条关系`)
-    } catch (e) {
-      const message = e instanceof Error ? e.message : '生成失败，请检查后端服务'
-      if (mounted.current) { setError(message); toast(message, 'error') }
-    } finally {
-      clearInterval(timer)
-      if (mounted.current) setLoading(false)
-    }
+    ++revision.current
+    await generation.generate()
   }
 
   async function saveTemplate() {
@@ -175,7 +144,7 @@ export default function TopologyBuild() {
               className="resize-none"
             />
             <Field label="网络场景">
-              <Select value={scene} onChange={setScene} options={[
+              <Select value={scene} onChange={(value) => { if (!loading) setScene(value) }} options={[
                 { value: 'auto', label: '自动识别场景' },
                 ...(meta?.scenes ?? []).map((s) => ({ value: s.id, label: s.name })),
               ]} />
@@ -184,7 +153,7 @@ export default function TopologyBuild() {
               <Field label="业务类型">
                 <Select
                   value={business}
-                  onChange={setBusiness}
+                  onChange={(value) => { if (!loading) setBusiness(value) }}
                   options={(meta?.business ?? []).map((b) => ({ value: b.id, label: b.name }))}
                 />
               </Field>
@@ -209,10 +178,11 @@ export default function TopologyBuild() {
             {scene!=='auto'&&<div className="space-y-2"><button type="button" disabled={recognizing||!desc.trim()} onClick={recognize} className="text-xs text-brand-700 underline">{recognizing?'实体识别中…':'离线识别实体类型'}</button>
               {recognized&&<p className="max-h-28 overflow-auto break-all text-xs">{recognized}</p>}</div>}
             <Link className="self-start text-xs text-brand-700 underline" to="/training">从标注场景库选择</Link>
-            <div className="mt-auto flex items-center gap-2 pt-1">
+            <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
               <Button variant="primary" onClick={generate} disabled={loading} icon={loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}>
                 {loading ? '生成中…' : '生成拓扑图'}
               </Button>
+              {loading && <Button variant="secondary" onClick={generation.stop} title="停止前端等待；已提交的后端任务可能仍在运行" icon={<Square className="h-3.5 w-3.5" />}>停止</Button>}
               <Button
                 variant="secondary"
                 disabled={!result}
@@ -227,8 +197,10 @@ export default function TopologyBuild() {
               <div role="status" className="space-y-1 rounded-lg border border-brand-100 bg-brand-50/60 px-3 py-2.5 text-[11.5px] text-ink-700">
                 <div className="flex items-center gap-2"><Loader2 className="h-3.5 w-3.5 animate-spin" />{stage}</div>
                 <div>已用时 {elapsed} 秒。长需求可能需要 1–3 分钟。</div>
+                <div>可切换页面，返回后继续查看。停止仅结束等待，不中断后端任务。</div>
               </div>
             )}
+            {!loading && stage && <div role="status" className="text-[11.5px] text-ink-500">{stage}</div>}
             {error && <div role="alert" className="rounded-lg border border-danger/20 bg-danger/5 px-3 py-2 text-[12px] text-danger">{error}</div>}
           </div>
         </Card>

@@ -1,0 +1,57 @@
+{
+  "model": "deepseek-v4-flash",
+  "date": "2026-12-11",
+  "first_passed": 298,
+  "rerun_sample_ids": [
+    "MAN-TE-031",
+    "MAN-TE-057"
+  ],
+  "overall": {
+    "samples": 300,
+    "passed": 300,
+    "pass_rate": 1.0,
+    "entity_recall": 0.9996511949406687,
+    "entity_precision": 0.9812642623159202,
+    "relation_recall": 0.9645097423653888,
+    "quantity_accuracy": 0.9957552949517811
+  },
+  "rerun": {
+    "samples": 2,
+    "passed": 2,
+    "pass_rate": 1.0,
+    "entity_recall": 1.0,
+    "entity_precision": 0.9722430607651913,
+    "relation_recall": 0.9740670461733081,
+    "quantity_accuracy": 0.9190476190476191
+  },
+  "failed_sample_ids": [],
+  "scenes": {
+    "communication_network_and_services": {
+      "samples": 100,
+      "passed": 100,
+      "pass_rate": 1.0,
+      "entity_recall": 0.9989535848220059,
+      "entity_precision": 0.9648760476127067,
+      "relation_recall": 0.9133450784349629,
+      "quantity_accuracy": 0.9989535848220059
+    },
+    "new_data_center_network_and_services": {
+      "samples": 100,
+      "passed": 100,
+      "pass_rate": 1.0,
+      "entity_recall": 1.0,
+      "entity_precision": 0.9956872268702202,
+      "relation_recall": 0.9994393241167435,
+      "quantity_accuracy": 1.0
+    },
+    "new_metropolitan_network_and_services": {
+      "samples": 100,
+      "passed": 100,
+      "pass_rate": 1.0,
+      "entity_recall": 1.0,
+      "entity_precision": 0.9832295124648336,
+      "relation_recall": 0.9807448245444597,
+      "quantity_accuracy": 0.988312300033337
+    }
+  }
+}
